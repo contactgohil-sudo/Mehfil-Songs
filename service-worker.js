@@ -53,7 +53,7 @@ self.addEventListener("fetch", event => {
     const cached = await cache.match(request);
     if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok) event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+    if (response.ok) await cache.put(request, response.clone()).catch(() => {});
     return response;
   })());
 });
