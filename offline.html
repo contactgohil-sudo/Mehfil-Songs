@@ -26,7 +26,7 @@
       border-radius: 18px;
       padding: 20px;
       box-shadow: 0 8px 30px rgba(0,0,0,0.06);
-      text-align: center;
+      box-sizing: border-box;
     }
 
     h1 {
@@ -49,13 +49,55 @@
       font-weight: 700;
       cursor: pointer;
     }
+    details { border-top: 1px solid #e5e7eb; padding: 12px 0; }
+    summary { cursor: pointer; font-weight: 700; }
+    .lyrics { white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; margin-top: 12px; }
+    a { color: #1d4ed8; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Mehfil is offline</h1>
-    <p>Your internet connection is unavailable. Reconnect and reload Mehfil.</p>
-    <button onclick="window.location.reload()">Try Again</button>
+    <h1>Offline favourites</h1>
+    <p id="offlineStatus">Songs saved on this device appear here.</p>
+    <div id="offlineSongs"></div>
+    <p><a id="openMehfil" href="./">Open Mehfil</a></p>
   </div>
+  <script>
+    const key = "mehfil_offline_favorites_v1";
+    const root = document.getElementById("offlineSongs");
+    const status = document.getElementById("offlineStatus");
+    document.getElementById("openMehfil").href = new URL("./", location.href);
+
+    function renderOfflineFavorites() {
+      root.replaceChildren();
+      let snapshot;
+      try {
+        snapshot = JSON.parse(localStorage.getItem(key));
+      } catch {
+        // The browser may have cleared or disabled storage.
+      }
+      const songs = Array.isArray(snapshot?.songs) ? snapshot.songs : [];
+      status.textContent = songs.length
+        ? `${songs.length} of ${snapshot.total} favourites available on this device.`
+        : "Connect to the internet and open Mehfil with favourites saved to prepare this device.";
+      for (const song of songs) {
+        const row = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = song.title || "Untitled song";
+        const meta = document.createElement("p");
+        meta.textContent = [song.movie, song.singer, song.original_key, song.chord].filter(Boolean).join(" · ");
+        const lyrics = document.createElement("p");
+        lyrics.className = "lyrics";
+        lyrics.textContent = song.lyrics;
+        row.append(title, meta, lyrics);
+        root.append(row);
+      }
+    }
+    renderOfflineFavorites();
+    window.addEventListener("pageshow", renderOfflineFavorites);
+    window.addEventListener("storage", event => {
+      if (event.key === key || event.key === null) renderOfflineFavorites();
+    });
+  </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const CACHE_NAME = "mehfil-pwa-cache-v6";
+const CACHE_NAME = "mehfil-pwa-cache-v7";
 const CACHE_PREFIX = "mehfil-pwa-cache-";
 const CORE_ASSETS = ["./", "./index.html", "./offline.html", "./manifest.webmanifest", "./assets/icons/icon-192.png", "./assets/icons/icon-512.png"];
 
@@ -13,6 +13,7 @@ self.addEventListener("install", event => {
         console.warn("Mehfil cache skipped:", url, error);
       }
     }));
+    if (!await cache.match("./offline.html")) throw new Error("Offline page was not cached");
     await self.skipWaiting();
   })());
 });
@@ -36,14 +37,11 @@ self.addEventListener("fetch", event => {
       const cache = await caches.open(CACHE_NAME);
       try {
         const response = await fetch(request);
-        if (response.ok) {
-          await cache.put("./", response.clone()).catch(() => {});
-          return response;
-        }
-        return response;
+        if (response.status < 500) return response;
       } catch (_) {
-        return await cache.match("./") || await cache.match("./index.html") || await cache.match("./offline.html") || new Response("Mehfil is offline. Please reconnect and try again.", { status: 503, headers: { "Content-Type": "text/plain" } });
+        // The offline reader has no network dependencies.
       }
+      return await cache.match("./offline.html") || new Response("Mehfil is offline. Please reconnect and try again.", { status: 503, headers: { "Content-Type": "text/plain" } });
     })());
     return;
   }

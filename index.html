@@ -10838,6 +10838,7 @@ body.mehfil-keyboard-open #searchResults {
             <div class="toolbar-left favorites-toolbar-left">
   <strong>Favourite Songs</strong>
   <span class="tiny">Your bookmarked songs</span>
+  <a class="tiny" href="./offline.html">Open offline favourites</a>
   <span id="favoriteOrderStatus" class="favorite-order-status" aria-live="polite"></span>
 </div>
           </div>
@@ -11090,6 +11091,19 @@ let micFinalRawTranscript = "";
 let expandedGroups = new Set();
 let favoriteSongIds = new Set();
 let favoriteSongsCache = [];
+let offlineFavoritesOwner = null;
+let offlineFavoriteDetails = [];
+const OFFLINE_FAVORITES_KEY = "mehfil_offline_favorites_v1";
+
+function clearOfflineFavorites() {
+  offlineFavoritesOwner = null;
+  offlineFavoriteDetails = [];
+  try {
+    localStorage.removeItem(OFFLINE_FAVORITES_KEY);
+  } catch (error) {
+    console.warn("Could not clear offline favourites", error);
+  }
+}
 let favoriteSortOrderMap = new Map();
 let favoriteDragSuppressClickUntil = 0;
 let songGroupsDirty = true;
@@ -23299,6 +23313,7 @@ if (window.history && window.history.replaceState) {
     }
 
     async function logoutUser() {
+      clearOfflineFavorites();
       clearFastReturnState();
       stopActiveRecognition();
       appReadyForInstallPrompt = false;
@@ -23390,6 +23405,27 @@ idleSuggestionSongId = null;
 
       return String(a.title || "").localeCompare(String(b.title || ""));
     });
+
+  if (!offlineFavoritesOwner || offlineFavoritesOwner !== session?.user?.id || !isApproved()) return;
+
+  const rows = new Map(offlineFavoriteDetails.map(song => [Number(song.id), song]));
+  for (const song of favoriteSongsCache) rows.set(Number(song.id), song);
+  const savedSongs = Array.from(favoriteSongIds, id => rows.get(id))
+    .filter(song => song && String(song.lyrics || "").trim())
+    .sort((a, b) => (favoriteSortOrderMap.get(Number(a.id)) ?? 999999) -
+      (favoriteSortOrderMap.get(Number(b.id)) ?? 999999) ||
+      String(a.title || "").localeCompare(String(b.title || "")))
+    .map(({ title, movie, singer, lyrics, original_key, chord }) =>
+      ({ title, movie, singer, lyrics, original_key, chord }));
+  try {
+    localStorage.setItem(OFFLINE_FAVORITES_KEY, JSON.stringify({
+      owner: offlineFavoritesOwner,
+      songs: savedSongs,
+      total: favoriteSongIds.size
+    }));
+  } catch (error) {
+    console.warn("Could not save offline favourites", error);
+  }
 }
 
 function getNextFavoriteSortOrder() {
@@ -23473,6 +23509,7 @@ showFavoriteOrderStatus("Order saved", "success");
     return;
   }
 
+  const owner = session.user.id;
   const { data, error } = await supabaseClient
     .from("bookmarks")
     .select("song_id, sort_order")
@@ -23484,6 +23521,7 @@ showFavoriteOrderStatus("Order saved", "success");
     return;
   }
 
+  if (owner !== session?.user?.id || !isApproved()) return;
   favoriteSongIds = new Set((data || []).map(row => Number(row.song_id)));
   favoriteSortOrderMap = new Map(
     (data || []).map(row => [
@@ -23492,6 +23530,21 @@ showFavoriteOrderStatus("Order saved", "success");
     ])
   );
 
+  const missing = [...favoriteSongIds].filter(id => !preparedSongs.some(song => Number(song.id) === id && song.lyrics));
+  const details = [];
+  for (let offset = 0; offset < missing.length; offset += 100) {
+    const result = await supabaseClient.from("songs")
+      .select("id,title,movie,singer,lyrics,original_key,chord")
+      .in("id", missing.slice(offset, offset + 100));
+    if (result.error) {
+      console.warn("Could not sync offline favourites", result.error);
+      return;
+    }
+    details.push(...result.data);
+  }
+  if (owner !== session?.user?.id || !isApproved()) return;
+  offlineFavoritesOwner = owner;
+  offlineFavoriteDetails = details;
   rebuildFavoriteSongsCache();
 }
 
@@ -27728,6 +27781,13 @@ showStatus("appStatus", "", "info");
         if (error) throw error;
 
         session = data.session || null;
+
+        try {
+          const saved = JSON.parse(localStorage.getItem(OFFLINE_FAVORITES_KEY));
+          if (saved && saved.owner !== session?.user?.id) clearOfflineFavorites();
+        } catch (error) {
+          console.warn("Could not check offline favourites account", error);
+        }
 
 if (urlLooksLikePasswordRecovery()) {
   passwordRecoveryMode = true;
